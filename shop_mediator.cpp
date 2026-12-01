@@ -333,55 +333,121 @@ std::shared_ptr<Order> ShopMediator::createOrder(
 
     // 2. Резервируем количество: списываем со складов (схема
     //    «списать при создании — компенсировать при отмене»).
+    //    Проверки выше гарантируют, что списание не нарушит инварианты.
     for (const DraftLine& draft : drafts) {
         draft.source->adjustQuantity(draft.item->getId(), -draft.quantity);
     }
 
-    // 3. Снимки строк заказа (цена и масса фиксируются на момент создания).
+    // 3–4. Снимки строк, резервы-данные и регистрация заказа в сервисе №2.
+    //      Любой сбой до успешного создания заказа компенсируется
+    //      восстановлением списанных остатков — частичных изменений нет.
+    //      Данные резервов готовятся до обращения к сервису, чтобы шаг
+    //      регистрации после создания заказа сводился к одной вставке.
     std::vector<lab2::Product> snapshots;
-    snapshots.reserve(drafts.size());
-
-    for (const DraftLine& draft : drafts) {
-        snapshots.emplace_back(
-            draft.item->getName(),
-            draft.item->getCategory(),
-            draft.item->getWeight(),
-            draft.item->getPrice(),
-            draft.quantity
-        );
-    }
-
-    // 4. Регистрируем заказ в сервисе №2 (через логирующий прокси).
+    std::vector<Reservation> preparedReservations;
     std::shared_ptr<Order> order;
 
     try {
+        snapshots.reserve(drafts.size());
+
+        for (const DraftLine& draft : drafts) {
+            snapshots.emplace_back(
+                draft.item->getName(),
+                draft.item->getCategory(),
+                draft.item->getWeight(),
+                draft.item->getPrice(),
+                draft.quantity
+            );
+        }
+
+        preparedReservations.reserve(drafts.size());
+
+        for (const DraftLine& draft : drafts) {
+            preparedReservations.push_back({draft.item->getId(), draft.quantity});
+        }
+
         order = service_->createOrder(clientId, region, snapshots, delivery);
     } catch (...) {
         // Компенсация: заказ не создан — возвращаем списанные остатки.
-        for (const DraftLine& draft : drafts) {
+        restoreStock(drafts);
+        throw;
+    }
+
+    // 5. Фиксируем связи «заказ — позиции каталога». Если реестр
+    //    заполнить не удалось (частичное состояние откатывается внутри
+    //    registerReservations), заказ отменяется — переход pending ->
+    //    cancelled допустим и не меняет оборот — и остатки возвращаются:
+    //    в менеджере не остаётся «осиротевших» заказов без резервов.
+    try {
+        registerReservations(order->getId(), std::move(preparedReservations));
+    } catch (...) {
+        try {
+            order->setStatus(OrderStatus::Cancelled);
+        } catch (...) {
+            LoggingProxy::log(
+                LogSource::Manager,
+                "Заказ #" + std::to_string(order->getId()) +
+                    ": не удалось отменить после сбоя регистрации резервов"
+            );
+        }
+
+        restoreStock(drafts);
+        throw;
+    }
+
+    return order;
+}
+
+void ShopMediator::restoreStock(const std::vector<DraftLine>& drafts) noexcept {
+    for (const DraftLine& draft : drafts) {
+        try {
+            // Возвращаем ровно то, что списали: инварианты не нарушаются.
             draft.source->adjustQuantity(draft.item->getId(), draft.quantity);
+        } catch (const std::exception& exception) {
+            // Восстановление не должно сбоить; если всё же сбоило —
+            // фиксируем в журнале, чтобы рассогласование было видимым.
+            LoggingProxy::log(
+                LogSource::Manager,
+                "Не удалось восстановить остаток позиции #" +
+                    std::to_string(draft.item->getId()) + ": " +
+                    exception.what()
+            );
+        }
+    }
+}
+
+void ShopMediator::registerReservations(
+    int orderId,
+    std::vector<Reservation>&& prepared
+) {
+    std::vector<Reservation> stored;
+    stored.reserve(prepared.size());
+
+    try {
+        for (const Reservation& reservation : prepared) {
+            stored.push_back(reservation);
+            activeOrderIdsByProduct_[reservation.productId].insert(orderId);
+        }
+    } catch (...) {
+        // Откат частично зарегистрированных связей — шаг атомарен:
+        // после него реестр либо заполнен целиком, либо не тронут.
+        for (const Reservation& reservation : stored) {
+            const auto ordersIt =
+                activeOrderIdsByProduct_.find(reservation.productId);
+
+            if (ordersIt != activeOrderIdsByProduct_.end()) {
+                ordersIt->second.erase(orderId);
+
+                if (ordersIt->second.empty()) {
+                    activeOrderIdsByProduct_.erase(ordersIt);
+                }
+            }
         }
 
         throw;
     }
 
-    // 5. Фиксируем связи «заказ — позиции каталога».
-    registerReservations(order->getId(), drafts);
-
-    return order;
-}
-
-void ShopMediator::registerReservations(
-    int orderId,
-    const std::vector<DraftLine>& drafts
-) {
-    std::vector<Reservation>& reservations = reservationsByOrder_[orderId];
-    reservations.reserve(drafts.size());
-
-    for (const DraftLine& draft : drafts) {
-        reservations.push_back({draft.item->getId(), draft.quantity});
-        activeOrderIdsByProduct_[draft.item->getId()].insert(orderId);
-    }
+    reservationsByOrder_[orderId] = std::move(stored);
 }
 
 void ShopMediator::releaseReservations(int orderId) {
@@ -412,9 +478,19 @@ std::string ShopMediator::applyPromotion(
 ) {
     std::shared_ptr<Order> order = requireOrder(orderId);
 
+    // Явная проверка на уровне посредника: сообщение информативнее,
+    // чем общий guard Order::ensurePending («изменять заказ можно только
+    // в статусе pending»), и состав заказа после оплаты не меняется.
+    if (order->getStatus() != OrderStatus::Pending) {
+        throw std::logic_error(
+            "Акции применяются только к заказу в статусе pending (текущий: " +
+            toString(order->getStatus()) +
+            "); после оплаты состав и условия заказа не меняются"
+        );
+    }
+
     // Существующие стратегии акций №2, применяемые через прежний
-    // оператор + к заказу. Изменение разрешено только в pending
-    // (Order::ensurePending даёт понятную ошибку иначе).
+    // оператор + к заказу (двойная проверка внутри Order сохраняется).
     if (promoName == "percent") {
         PercentDiscount discount;
         *order + discount;

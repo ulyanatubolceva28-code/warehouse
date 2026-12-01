@@ -266,6 +266,23 @@ bool OrderCommandHandler::tryHandle(const std::vector<std::string>& tokens) {
     if (verb == "create" && tokens.size() >= 2 && lower(tokens[1]) == "order") {
         // create order "<Клиент>" <Регион> <ID>:<Кол-во> ... <courier|pickup|post>
         if (tokens.size() < 6) {
+            if (tokens.size() == 5) {
+                // Клиент и регион есть, строк заказа нет — отдельное сообщение.
+                throw std::invalid_argument(
+                    "Неверные аргументы: не указана строка заказа вида "
+                    "<ID позиции>:<количество>. Пример: create order "
+                    "\"Покупатель\" Москва 1:2 courier"
+                );
+            }
+
+            if (tokens.size() == 4) {
+                // Только клиент и регион.
+                throw std::invalid_argument(
+                    "Неверные аргументы: не указаны строки заказа и способ "
+                    "доставки. Пример: create order \"Покупатель\" Москва 1:2 courier"
+                );
+            }
+
             throwUsage(
                 "create order \"<Клиент>\" <Регион> <ID>:<Кол-во> ... <courier|pickup|post>"
             );

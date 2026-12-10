@@ -1,11 +1,17 @@
 #include "shop_facade.h"
 
+#include "file_validator.h"
 #include "i_logger.h"
 #include "logger_proxy.h"
+#include "logging_proxy.h"
+#include "shop_loader.h"
+#include "shop_memento.h"
 #include "shop_mediator.h"
+#include "shop_saver.h"
 
 #include "order.h"
 
+#include <iomanip>
 #include <sstream>
 #include <stdexcept>
 
@@ -204,9 +210,56 @@ std::string ShopFacade::helpText() const {
         "  set_logger console | null | file <имя> — приёмник: консоль, файл (RAII), отключение\n"
         "  set_format text | json | csv          — формат записей (Adapter)\n"
         "  show log settings                     — текущий приёмник и формат\n"
-        "  Категории: USER, ORDER, PRICE, WAREHOUSE, ERROR (+ DELIVERY/DISCOUNT/MANAGER).\n"
+        "  Категории: USER, ORDER, PRICE, WAREHOUSE, ERROR (+ SAVE/LOAD №5).\n"
         "  Уровни: INFO, WARNING, ERROR, ALERT.\n"
+        "Состояние (работа №5, Memento + RAII + CRC32):\n"
+        "  save <имя_файла>                      — сохранить полное состояние магазина\n"
+        "  load <имя_файла>                      — загрузить состояние (полная замена)\n"
         "  demo lab1                             — прежние сценарии склада №1\n"
         "  demo lab2                             — прежние сценарии заказов №2\n"
         "  exit                                  — выход";
+}
+
+// --- Снимки состояния (Memento, работа №5) ---
+
+ShopMemento ShopFacade::createMemento() const {
+    return mediator_->createMemento();
+}
+
+void ShopFacade::restoreMemento(const ShopMemento& memento) {
+    mediator_->restoreMemento(memento);
+}
+
+std::string ShopFacade::saveShop(const std::string& filename) {
+    // Сохранение не прерывает работу магазина: снимок собирается и
+    // пишется синхронно, рабочее состояние не меняется.
+    const ShopMemento snapshot = createMemento();
+
+    ShopSaver saver;
+    saver.save(*this, filename);
+
+    ServiceLoggingProxy::log(
+        LogSource::Save,
+        "Состояние сохранено в '" + filename + "': каталог " +
+            std::to_string(snapshot.productsData.size()) +
+            ", заказы " + std::to_string(snapshot.ordersData.size())
+    );
+
+    return "Готово: состояние сохранено в '" + filename + "' (позиций каталога " +
+           std::to_string(snapshot.productsData.size()) + ", заказов " +
+           std::to_string(snapshot.ordersData.size()) + ")";
+}
+
+std::string ShopFacade::loadShop(const std::string& filename) {
+    ShopLoader loader;
+
+    // Сначала полная проверка и разбор файла; только затем подмена
+    // рабочего состояния. Ошибка не оставляет частично загруженный проект.
+    const ShopMemento memento = loader.load(filename);
+
+    restoreMemento(memento);
+
+    return "Готово: состояние загружено из '" + filename + "' (позиций каталога " +
+           std::to_string(memento.productsData.size()) + ", заказов " +
+           std::to_string(memento.ordersData.size()) + ")";
 }

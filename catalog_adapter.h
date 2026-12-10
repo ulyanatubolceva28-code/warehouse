@@ -20,5 +20,17 @@ std::unique_ptr<Product> createCatalogProduct(
     double& unitWeightOut
 );
 
+// Вариант восстановления из снимка (работа №5): создаёт позицию
+// с сохранённым ID (0 — автоматически, как в основной функции).
+std::unique_ptr<Product> createCatalogProductWithId(
+    const std::string& typeName,
+    const std::string& name,
+    double price,
+    int quantity,
+    int productId,
+    std::string& categoryOut,
+    double& unitWeightOut
+);
+
 // Имена поддерживаемых типов (для help и сообщений об ошибках).
 std::vector<std::string> catalogTypeNames();

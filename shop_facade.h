@@ -8,6 +8,8 @@
 class ShopMediator;
 class ILogger;
 class LoggingProxy;
+class ShopMemento;
+struct TurnoverData;
 
 // Фасад (Facade): единый прикладной вход для всех действий пользователя.
 // Только делегирует посреднику/подсистемам — не дублирует цены, скидки
@@ -28,6 +30,18 @@ public:
     std::string setLogger(const std::string& type, const std::string& filename = "");
     std::string setFormat(const std::string& type);
     std::string currentLoggerSettings() const;
+
+    // --- Снимки состояния (Memento, работа №5) ---
+    // Originator-методы: создать снимок полного состояния и
+    // восстановиться из него. Восстановление полностью заменяет
+    // рабочее состояние; ошибка снимка ничего не изменяет.
+    ShopMemento createMemento() const;
+    void restoreMemento(const ShopMemento& memento);
+
+    // Сохранение/загрузка в файл (RAII + валидация: сигнатура,
+    // версия, CRC32 тела). Возвращают сообщение для REPL.
+    std::string saveShop(const std::string& filename);
+    std::string loadShop(const std::string& filename);
 
 
     // --- Товары ---

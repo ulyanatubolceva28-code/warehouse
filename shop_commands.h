@@ -245,6 +245,30 @@ private:
     ShopFacade& facade_;
 };
 
+// --- Команды сохранения/загрузки состояния (работа №5) ---
+
+class SaveShopCommand final : public ShopCommand {
+public:
+    explicit SaveShopCommand(ShopFacade& facade) : facade_(facade) {}
+    void execute() override;
+
+    std::string filename;
+
+private:
+    ShopFacade& facade_;
+};
+
+class LoadShopCommand final : public ShopCommand {
+public:
+    explicit LoadShopCommand(ShopFacade& facade) : facade_(facade) {}
+    void execute() override;
+
+    std::string filename;
+
+private:
+    ShopFacade& facade_;
+};
+
 // Единственная команда без фасада — и это осознанное решение: команда
 // показывает сохранившиеся сценарии прежних работ №1–2, которые по ТЗ
 // демонстрируются в исходном виде, обращаясь к подсистемам напрямую

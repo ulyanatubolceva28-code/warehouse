@@ -23,6 +23,10 @@ const char* sourceLabel(LogSource source) {
             return "DISCOUNT";
         case LogSource::Manager:
             return "MANAGER";
+        case LogSource::Save:
+            return "SAVE";
+        case LogSource::Load:
+            return "LOAD";
     }
 
     return "GENERAL";
@@ -66,6 +70,12 @@ void ServiceLoggingProxy::log(
             break;
         case LogSource::Manager:
             label = "MANAGER";
+            break;
+        case LogSource::Save:
+            label = "SAVE";
+            break;
+        case LogSource::Load:
+            label = "LOAD";
             break;
     }
 

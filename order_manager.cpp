@@ -204,3 +204,63 @@ void OrderManager::onOrderEvent(const OrderEvent& event) {
             toString(event.newStatus)
     );
 }
+// --- Восстановление состояния из снимка (работа №5) ---
+
+void OrderManager::seedOrderIdCounter(int maxOrderId) {
+    // Счётчик только растёт: после загрузки снимка новые заказы
+    // получают ID, не конфликтующие с восстановленными.
+    const int next = maxOrderId + 1;
+
+    int current = nextOrderId_.load(std::memory_order_relaxed);
+
+    while (current < next && !nextOrderId_.compare_exchange_weak(
+        current, next, std::memory_order_relaxed
+    )) {
+    }
+}
+
+void OrderManager::restoreOrder(const std::shared_ptr<Order>& order) {
+    if (!order) {
+        throw std::invalid_argument("Восстановленный заказ не может быть пустым");
+    }
+
+    orders_.push_back(order);
+
+    try {
+        // Подписки восстанавливаются один раз: менеджер снова
+        // Observer своего заказа (№2), события продолжают считаться.
+        order->attachObserver(this);
+    } catch (...) {
+        orders_.pop_back();
+        throw;
+    }
+
+    const std::string& clientId = order->getClientId();
+
+    if (isActiveStatus(order->getStatus())) {
+        ++activeOrderCounts_[clientId];
+    }
+
+    ++statusCounts_[order->getStatus()];
+    clients_.insert(clientId);
+}
+
+void OrderManager::restoreTurnover(
+    const std::vector<TurnoverEntry>& entries
+) {
+    turnoverEntries_ = entries;
+    totalTurnover_ = 0.0;
+
+    for (const TurnoverEntry& entry : entries) {
+        totalTurnover_ += entry.amount;
+    }
+}
+
+void OrderManager::setMaxActiveOrders(std::size_t limit) noexcept {
+    maxActiveOrders_ = limit;
+}
+
+const std::vector<OrderManager::TurnoverEntry>&
+OrderManager::getTurnoverEntries() const noexcept {
+    return turnoverEntries_;
+}

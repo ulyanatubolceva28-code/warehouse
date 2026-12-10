@@ -46,6 +46,7 @@ public:
     double getTotalWeight() const noexcept;
     double getDiscountAmount() const noexcept;
     double getCashback() const noexcept;
+    double getPaidAmount() const noexcept;
     double getDeliveryCost() const;
     double getTotalCost() const;
 
@@ -61,6 +62,19 @@ public:
     void addPromotion(const std::string& promotion);
     void addGift(const lab2::Product& gift, const std::string& promotion);
     void setFreeDelivery(bool value);
+
+    // Восстановление из снимка (работа №5): прямая установка состояния
+    // без валидации переходов статуса и без генерации событий —
+    // снимок описывает уже произошедшую историю заказа.
+    void restoreState(
+        OrderStatus status,
+        std::chrono::system_clock::time_point createdAt,
+        double discountAmount,
+        double cashback,
+        double paidAmount,
+        bool freeDelivery,
+        const std::vector<std::string>& promotions
+    );
 
 private:
     static bool isAllowedTransition(

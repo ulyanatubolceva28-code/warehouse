@@ -97,6 +97,16 @@ void ShowLogSettingsCommand::execute() {
     std::cout << facade_.currentLoggerSettings() << '\n';
 }
 
+// --- Команды сохранения/загрузки состояния (работа №5) ---
+
+void SaveShopCommand::execute() {
+    std::cout << facade_.saveShop(filename) << '\n';
+}
+
+void LoadShopCommand::execute() {
+    std::cout << facade_.loadShop(filename) << '\n';
+}
+
 void DemoCommand::execute() {
     if (labNumber == 1) {
         std::cout << "=== Демонстрация прежних сценариев лабы №1 (склад) ===\n";

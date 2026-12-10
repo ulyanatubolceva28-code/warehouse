@@ -30,9 +30,16 @@ public:
     double getTotalWeight() const noexcept;
     double getTotalPrice() const noexcept;
 
+    // Связь строки заказа с позицией каталога (ID из склада №1).
+    // Заполняется при создании снимка строки; используется
+    // сериализацией состояния (работа №5) и реестром резервов.
+    int getProductId() const noexcept;
+    void setProductId(int productId) noexcept;
+
 private:
     std::shared_ptr<ProductType> type_;
     int quantity_;
+    int productId_ = 0;
 };
 
 }

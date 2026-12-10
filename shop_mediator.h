@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shop_memento.h"
 #include "warehouse.h"
 
 #include <memory>
@@ -83,6 +84,13 @@ public:
     void printOrder(int orderId) const;
     void printStatistics() const;
     void printSettings() const;
+
+    // --- Снимки состояния (Memento, работа №5) ---
+    // Originator: фасад-посредник умеет создать снимок полного состояния
+    // и атомарно восстановиться из него (полная замена данных; ошибка
+    // разбора снимка не оставляет частично загруженный проект).
+    ShopMemento createMemento() const;
+    void restoreMemento(const ShopMemento& memento);
 
 private:
     // Запись события в журнал подсистемы №4 с заданным уровнем.

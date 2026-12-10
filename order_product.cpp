@@ -62,4 +62,12 @@ double Product::getTotalPrice() const noexcept {
     return getUnitPrice() * quantity_;
 }
 
+int Product::getProductId() const noexcept {
+    return productId_;
+}
+
+void Product::setProductId(int productId) noexcept {
+    productId_ = productId;
+}
+
 }

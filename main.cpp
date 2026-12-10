@@ -42,16 +42,21 @@ int main() {
     // логирующий прокси №2 ServiceLoggingProxy), доставки №2 под DeliveryProxy.
     ShopFacade facade(logger);
 
-    // Цепочка обязанностей: товары → заказы → журнал → информация → неизвестные.
+    // Цепочка обязанностей: товары → заказы → журнал → сохранение →
+    // загрузка → информация → неизвестные.
     const auto productHandler = std::make_shared<ProductCommandHandler>(facade);
     const auto orderHandler = std::make_shared<OrderCommandHandler>(facade);
     const auto loggerHandler = std::make_shared<LoggerCommandHandler>(facade);
+    const auto saveHandler = std::make_shared<SaveShopHandler>(facade);
+    const auto loadHandler = std::make_shared<LoadShopHandler>(facade);
     const auto infoHandler = std::make_shared<InfoCommandHandler>(facade);
     const auto unknownHandler = std::make_shared<UnknownCommandHandler>();
 
     productHandler->setNext(orderHandler);
     orderHandler->setNext(loggerHandler);
-    loggerHandler->setNext(infoHandler);
+    loggerHandler->setNext(saveHandler);
+    saveHandler->setNext(loadHandler);
+    loadHandler->setNext(infoHandler);
     infoHandler->setNext(unknownHandler);
 
     std::cout

@@ -76,6 +76,30 @@ private:
     ShopFacade& facade_;
 };
 
+// Обработчик команды save <файл> (работа №5).
+class SaveShopHandler final : public InputHandler {
+public:
+    explicit SaveShopHandler(ShopFacade& facade) : facade_(facade) {}
+
+protected:
+    bool tryHandle(const std::vector<std::string>& tokens) override;
+
+private:
+    ShopFacade& facade_;
+};
+
+// Обработчик команды load <файл> (работа №5).
+class LoadShopHandler final : public InputHandler {
+public:
+    explicit LoadShopHandler(ShopFacade& facade) : facade_(facade) {}
+
+protected:
+    bool tryHandle(const std::vector<std::string>& tokens) override;
+
+private:
+    ShopFacade& facade_;
+};
+
 // Информационная группа: show statistics/settings, help, demo.
 class InfoCommandHandler final : public InputHandler {
 public:

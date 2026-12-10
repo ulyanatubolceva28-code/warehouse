@@ -40,14 +40,29 @@ public:
     std::shared_ptr<Order> findOrder(int orderId) const;
     const std::vector<std::shared_ptr<Order>>& getOrders() const noexcept;
 
-    void onOrderEvent(const OrderEvent& event) override;
-
-private:
     struct TurnoverEntry {
         std::chrono::system_clock::time_point occurredAt;
         double amount;
     };
 
+    const std::vector<TurnoverEntry>& getTurnoverEntries() const noexcept;
+
+    // --- Восстановление состояния из снимка (работа №5) ---
+    // Выравнивание счётчика ID заказов после загрузки (max ID + 1).
+    static void seedOrderIdCounter(int maxOrderId);
+
+    // Регистрация восстановленного заказа: подписка менеджера на его
+    // события (attachObserver) и пересборка агрегатов статистики.
+    void restoreOrder(const std::shared_ptr<Order>& order);
+
+    // Восстановление записей оборота (Observer-история оплаты/возврата).
+    void restoreTurnover(const std::vector<TurnoverEntry>& entries);
+
+    void setMaxActiveOrders(std::size_t limit) noexcept;
+
+    void onOrderEvent(const OrderEvent& event) override;
+
+private:
     static bool isActiveStatus(OrderStatus status) noexcept;
 
     static std::atomic<int> nextOrderId_;

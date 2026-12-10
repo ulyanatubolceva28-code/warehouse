@@ -160,6 +160,10 @@ double Order::getCashback() const noexcept {
     return cashback_;
 }
 
+double Order::getPaidAmount() const noexcept {
+    return paidAmount_;
+}
+
 double Order::getDeliveryCost() const {
     if (!delivery_) {
         throw std::logic_error("Для заказа не выбран способ доставки");
@@ -235,6 +239,28 @@ bool Order::isAllowedTransition(
     }
 
     return false;
+}
+
+void Order::restoreState(
+    OrderStatus status,
+    std::chrono::system_clock::time_point createdAt,
+    double discountAmount,
+    double cashback,
+    double paidAmount,
+    bool freeDelivery,
+    const std::vector<std::string>& promotions
+) {
+    // Восстановление из снимка: значения записываются напрямую,
+    // без ensurePending() и уведомлений наблюдателей.
+    status_ = status;
+    createdAt_ = createdAt;
+    discountAmount_ = discountAmount;
+    cashback_ = cashback;
+    paidAmount_ = paidAmount;
+    freeDelivery_ = freeDelivery;
+    appliedPromotions_ = promotions;
+
+    markModified();
 }
 
 void Order::setStatus(OrderStatus status) {

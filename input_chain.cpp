@@ -466,6 +466,40 @@ bool LoggerCommandHandler::tryHandle(const std::vector<std::string>& tokens) {
     return false;
 }
 
+// --- Обработчик сохранения состояния (работа №5) ---
+
+bool SaveShopHandler::tryHandle(const std::vector<std::string>& tokens) {
+    if (tokens.empty() || lower(tokens[0]) != "save") {
+        return false;
+    }
+
+    if (tokens.size() != 2) {
+        throwUsage("save <имя_файла>");
+    }
+
+    auto command = std::make_unique<SaveShopCommand>(facade_);
+    command->filename = tokens[1];
+
+    return executeCommand(std::move(command));
+}
+
+// --- Обработчик загрузки состояния (работа №5) ---
+
+bool LoadShopHandler::tryHandle(const std::vector<std::string>& tokens) {
+    if (tokens.empty() || lower(tokens[0]) != "load") {
+        return false;
+    }
+
+    if (tokens.size() != 2) {
+        throwUsage("load <имя_файла>");
+    }
+
+    auto command = std::make_unique<LoadShopCommand>(facade_);
+    command->filename = tokens[1];
+
+    return executeCommand(std::move(command));
+}
+
 // --- Информационный обработчик ---
 
 bool InfoCommandHandler::tryHandle(const std::vector<std::string>& tokens) {

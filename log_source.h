@@ -4,5 +4,7 @@ enum class LogSource {
     Order,
     Delivery,
     Discount,
-    Manager
+    Manager,
+    Save,    // работа №5: операция сохранения состояния
+    Load     // работа №5: операция загрузки состояния
 };

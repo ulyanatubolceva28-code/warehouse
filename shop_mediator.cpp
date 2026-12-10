@@ -10,8 +10,13 @@
 #include "i_order_service.h"
 #include "log_event.h"
 #include "logging_proxy.h"
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+
 #include "order.h"
 #include "order_manager.h"
+#include "products.h"
 #include "order_product.h"
 #include "order_status.h"
 #include "percent_discount.h"
@@ -412,6 +417,8 @@ std::shared_ptr<Order> ShopMediator::createOrder(
                 draft.item->getPrice(),
                 draft.quantity
             );
+
+            snapshots.back().setProductId(draft.item->getId());
         }
 
         preparedReservations.reserve(drafts.size());
@@ -818,4 +825,308 @@ void ShopMediator::printSettings() const {
     }
 
     std::cout << "\n";
+}
+
+// --- Снимки состояния (Memento, работа №5) ---
+
+namespace {
+
+std::string typeNameOfProduct(const Product& item) {
+    // Тип товара не хранится в объекте (№1) — определяется по классу.
+    if (dynamic_cast<const Smartphone*>(&item)) return "Smartphone";
+    if (dynamic_cast<const Laptop*>(&item)) return "Laptop";
+    if (dynamic_cast<const TShirt*>(&item)) return "TShirt";
+    if (dynamic_cast<const Jacket*>(&item)) return "Jacket";
+    if (dynamic_cast<const Milk*>(&item)) return "Milk";
+    if (dynamic_cast<const Bread*>(&item)) return "Bread";
+
+    throw std::runtime_error(
+        "Неизвестный класс товара '" + item.getName() +
+        "' — состояние не может быть сохранено"
+    );
+}
+
+std::string deliveryKeyOf(const DeliveryStrategy& delivery) {
+    const std::string& name = delivery.getName();
+
+    if (name == "Курьерская доставка") return "courier";
+    if (name == "Самовывоз") return "pickup";
+    if (name == "Почта") return "post";
+
+    throw std::runtime_error(
+        "Неизвестная стратегия доставки '" + name +
+        "' — состояние не может быть сохранено"
+    );
+}
+
+OrderStatus statusFromString(const std::string& status) {
+    if (status == "pending") return OrderStatus::Pending;
+    if (status == "paid") return OrderStatus::Paid;
+    if (status == "shipped") return OrderStatus::Shipped;
+    if (status == "delivered") return OrderStatus::Delivered;
+    if (status == "cancelled") return OrderStatus::Cancelled;
+
+    throw std::runtime_error("Файл сохранения повреждён: неизвестный статус '" + status + "'");
+}
+
+std::int64_t epochOf(std::chrono::system_clock::time_point moment) {
+    return std::chrono::duration_cast<std::chrono::seconds>(
+        moment.time_since_epoch()
+    ).count();
+}
+
+std::chrono::system_clock::time_point momentOf(std::int64_t epoch) {
+    return std::chrono::system_clock::time_point(std::chrono::seconds(epoch));
+}
+
+}
+
+ShopMemento ShopMediator::createMemento() const {
+    ShopMemento memento;
+
+    // Категория «Настройки магазина».
+    memento.shopSettings.maxActiveOrders = manager_->getMaxActiveOrders();
+    memento.shopSettings.mainWarehouseName = mainWarehouse_.getName();
+    memento.shopSettings.mainWarehouseCapacity = mainWarehouse_.capacity();
+    memento.shopSettings.branchWarehouseName = branchWarehouse_.getName();
+    memento.shopSettings.branchWarehouseCapacity = branchWarehouse_.capacity();
+    memento.shopSettings.defaultDeliveryKey = "courier";
+
+    // Категории «Каталог товаров» и «Складские остатки».
+    const Warehouse* warehouses[] = {&mainWarehouse_, &branchWarehouse_};
+
+    for (const Warehouse* warehouse : warehouses) {
+        for (const auto& item : *warehouse) {
+            ProductData product;
+            product.id = item.getId();
+            product.typeName = typeNameOfProduct(item);
+            product.category = item.getCategory();
+            product.name = item.getName();
+            product.price = item.getPrice();
+            product.weight = item.getWeight();
+            product.quantity = item.getQuantity();
+
+            memento.productsData.push_back(product);
+
+            memento.warehouseStock.push_back(WarehouseStockData{
+                warehouse->getName(),
+                product.id,
+                product.quantity
+            });
+        }
+    }
+
+    // Категории «Заказы» и «Активные акции/скидки».
+    for (const std::shared_ptr<Order>& order : manager_->getOrders()) {
+        OrderData data;
+        data.id = order->getId();
+        data.clientId = order->getClientId();
+        data.region = order->getRegion();
+        data.status = toString(order->getStatus());
+        data.deliveryKey = deliveryKeyOf(*order->getDelivery());
+        data.createdAtEpoch = epochOf(order->getCreatedAt());
+        data.discountAmount = order->getDiscountAmount();
+        data.cashback = order->getCashback();
+        data.paidAmount = order->getPaidAmount();
+        data.freeDelivery = order->isFreeDelivery();
+
+        for (const lab2::Product& item : order->getProducts()) {
+            data.items.push_back(OrderItemData{
+                item.getProductId(),
+                item.getQuantity(),
+                item.getUnitPrice(),
+                item.getUnitWeight()
+            });
+        }
+
+        data.appliedDiscounts = order->getAppliedPromotions();
+
+        memento.ordersData.push_back(std::move(data));
+    }
+
+    // Оборот: записи Observer-событий.
+    for (const OrderManager::TurnoverEntry& entry : manager_->getTurnoverEntries()) {
+        memento.turnoverData.push_back(TurnoverData{
+            epochOf(entry.occurredAt),
+            entry.amount
+        });
+    }
+
+    return memento;
+}
+
+void ShopMediator::restoreMemento(const ShopMemento& memento) {
+    // Все данные строятся локально и только при успехе подменяют
+    // рабочее состояние: ошибка снимка не оставляет частичную загрузку.
+    Warehouse newMain(
+        memento.shopSettings.mainWarehouseName,
+        memento.shopSettings.mainWarehouseCapacity
+    );
+    Warehouse newBranch(
+        memento.shopSettings.branchWarehouseName,
+        memento.shopSettings.branchWarehouseCapacity
+    );
+
+    // Каталог и складские остатки.
+    std::unordered_map<int, ProductData> productById;
+
+    for (const WarehouseStockData& stock : memento.warehouseStock) {
+        Warehouse* target = nullptr;
+
+        if (stock.warehouseName == newMain.getName()) {
+            target = &newMain;
+        } else if (stock.warehouseName == newBranch.getName()) {
+            target = &newBranch;
+        } else {
+            throw std::runtime_error(
+                "Файл сохранения повреждён: неизвестный склад '" +
+                stock.warehouseName + "'"
+            );
+        }
+
+        const auto dataIt = std::find_if(
+            memento.productsData.begin(),
+            memento.productsData.end(),
+            [&stock](const ProductData& data) {
+                return data.id == stock.productId;
+            }
+        );
+
+        if (dataIt == memento.productsData.end()) {
+            throw std::runtime_error(
+                "Файл сохранения повреждён: остаток ссылается на позицию #" +
+                std::to_string(stock.productId) + ", которой нет в каталоге"
+            );
+        }
+
+        std::string category;
+        double unitWeight = 0.0;
+
+        auto product = createCatalogProductWithId(
+            dataIt->typeName,
+            dataIt->name,
+            dataIt->price,
+            stock.quantity,
+            dataIt->id,
+            category,
+            unitWeight
+        );
+
+        if (!product) {
+            throw std::runtime_error(
+                "Файл сохранения повреждён: неизвестный тип товара '" +
+                dataIt->typeName + "'"
+            );
+        }
+
+        target->addProduct(std::move(product));
+        productById[dataIt->id] = *dataIt;
+    }
+
+    // Заказы: снимки строк, доставка, статус и скидки из снимка.
+    auto newManager = std::make_shared<OrderManager>(
+        memento.shopSettings.maxActiveOrders
+    );
+
+    int maxOrderId = 0;
+
+    for (const OrderData& orderData : memento.ordersData) {
+        maxOrderId = std::max(maxOrderId, orderData.id);
+    }
+
+    OrderManager::seedOrderIdCounter(maxOrderId);
+
+    for (const OrderData& orderData : memento.ordersData) {
+        std::vector<lab2::Product> snapshot;
+
+        for (const OrderItemData& item : orderData.items) {
+            const auto dataIt = productById.find(item.productId);
+
+            if (dataIt == productById.end()) {
+                throw std::runtime_error(
+                    "Файл сохранения повреждён: заказ #" +
+                    std::to_string(orderData.id) + " ссылается на позицию #" +
+                    std::to_string(item.productId) + ", которой нет в каталоге"
+                );
+            }
+
+            snapshot.emplace_back(
+                dataIt->second.name,
+                dataIt->second.category,
+                item.weightAtOrder,
+                item.priceAtOrder,
+                item.quantity
+            );
+
+            snapshot.back().setProductId(item.productId);
+        }
+
+        const auto deliveryIt = deliveries_.find(orderData.deliveryKey);
+
+        if (deliveryIt == deliveries_.end()) {
+            throw std::runtime_error(
+                "Файл сохранения повреждён: неизвестная доставка '" +
+                orderData.deliveryKey + "'"
+            );
+        }
+
+        auto order = std::make_shared<Order>(
+            orderData.id,
+            orderData.clientId,
+            orderData.region,
+            snapshot,
+            deliveryIt->second
+        );
+
+        order->restoreState(
+            statusFromString(orderData.status),
+            momentOf(orderData.createdAtEpoch),
+            orderData.discountAmount,
+            orderData.cashback,
+            orderData.paidAmount,
+            orderData.freeDelivery,
+            orderData.appliedDiscounts
+        );
+
+        newManager->restoreOrder(order);
+    }
+
+    // Оборот (история Observer-событий оплаты/возврата).
+    std::vector<OrderManager::TurnoverEntry> entries;
+    entries.reserve(memento.turnoverData.size());
+
+    for (const TurnoverData& entry : memento.turnoverData) {
+        entries.push_back(OrderManager::TurnoverEntry{
+            momentOf(entry.occurredAtEpoch),
+            entry.amount
+        });
+    }
+
+    newManager->restoreTurnover(entries);
+
+    // Атомарная подмена рабочего состояния.
+    mainWarehouse_ = std::move(newMain);
+    branchWarehouse_ = std::move(newBranch);
+    manager_ = newManager;
+    service_ = std::make_shared<ServiceLoggingProxy>(manager_);
+
+    // Реестр резервов: активные заказы заново занимают свои позиции.
+    activeOrderIdsByProduct_.clear();
+
+    for (const std::shared_ptr<Order>& order : manager_->getOrders()) {
+        if (!order->isActive()) {
+            continue;
+        }
+
+        for (const lab2::Product& item : order->getProducts()) {
+            activeOrderIdsByProduct_[item.getProductId()].insert(order->getId());
+        }
+    }
+
+    ServiceLoggingProxy::log(
+        LogSource::Load,
+        "Состояние восстановлено из снимка: каталог " +
+            std::to_string(memento.productsData.size()) +
+            ", заказы " + std::to_string(memento.ordersData.size())
+    );
 }

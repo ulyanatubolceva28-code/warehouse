@@ -55,19 +55,19 @@ bool DeliveryProxy::ensureAvailable(const Order& order) const {
     bool available = false;
 
     if (!RegionValidator::isSupportedRegion(order.getRegion())) {
-        LoggingProxy::log(
+        ServiceLoggingProxy::log(
             LogSource::Delivery,
             "Доставка отклонена: регион не поддерживается"
         );
     } else if (order.getTotalWeight() > realDelivery_->getMaxWeight()) {
-        LoggingProxy::log(
+        ServiceLoggingProxy::log(
             LogSource::Delivery,
             "Доставка отклонена: превышен допустимый вес"
         );
     } else {
         available = realDelivery_->isAvailable(order);
 
-        LoggingProxy::log(
+        ServiceLoggingProxy::log(
             LogSource::Delivery,
             available
                 ? "Доставка доступна"
@@ -89,7 +89,7 @@ double DeliveryProxy::getCost(const Order& order) const {
     CacheEntry& entry = entryFor(order);
 
     if (entry.costKnown) {
-        LoggingProxy::log(
+        ServiceLoggingProxy::log(
             LogSource::Delivery,
             "Стоимость доставки получена из кэша"
         );
@@ -101,7 +101,7 @@ double DeliveryProxy::getCost(const Order& order) const {
     entry.costKnown = true;
     entry.cost = cost;
 
-    LoggingProxy::log(
+    ServiceLoggingProxy::log(
         LogSource::Delivery,
         "Стоимость доставки рассчитана: " + std::to_string(cost) + " руб."
     );

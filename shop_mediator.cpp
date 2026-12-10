@@ -6,7 +6,9 @@
 #include "delivery_proxy.h"
 #include "free_delivery_discount.h"
 #include "gift_discount.h"
+#include "i_logger.h"
 #include "i_order_service.h"
+#include "log_event.h"
 #include "logging_proxy.h"
 #include "order.h"
 #include "order_manager.h"
@@ -27,12 +29,14 @@
 ShopMediator::ShopMediator(
     std::string mainWarehouseName,
     std::string branchWarehouseName,
-    std::size_t maxActiveOrders
+    std::size_t maxActiveOrders,
+    std::shared_ptr<ILogger> logger
 )
     : mainWarehouse_(std::move(mainWarehouseName), 10),
       branchWarehouse_(std::move(branchWarehouseName), 5),
-      manager_(std::make_shared<OrderManager>(maxActiveOrders)) {
-    service_ = std::make_shared<LoggingProxy>(manager_);
+      manager_(std::make_shared<OrderManager>(maxActiveOrders)),
+      logger_(std::move(logger)) {
+    service_ = std::make_shared<ServiceLoggingProxy>(manager_);
 
     // Существующие стратегии доставки №2, обёрнутые в кеширующий прокси №2.
     deliveries_["courier"] = std::make_shared<DeliveryProxy>(
@@ -44,6 +48,19 @@ ShopMediator::ShopMediator(
     deliveries_["post"] = std::make_shared<DeliveryProxy>(
         std::make_shared<PostDelivery>()
     );
+}
+
+void ShopMediator::writeLog(const std::string& source, const std::string& message) {
+    if (!logger_) {
+        return;
+    }
+
+    logger_->log(LogEvent(
+        LogEvent::currentTimestamp(),
+        LogLevel::Info,
+        source,
+        message
+    ));
 }
 
 // --- Вспомогательные операции ---
@@ -174,11 +191,21 @@ int ShopMediator::addProduct(
         << category << ", масса единицы " << unitWeight << " кг) и добавлена на склад '"
         << mainWarehouseName() << "'\n";
 
+    // Операция склада — категория WAREHOUSE (работа №4).
+    // Масса единицы известна до перемещения product — она выведена выше.
+    writeLog(
+        "WAREHOUSE",
+        "склад '" + mainWarehouseName() + "': принята позиция '" + name +
+        "' в количестве " + std::to_string(quantity) + " шт. (тип " + typeName + ")"
+    );
+
     return id;
 }
 
 void ShopMediator::changePrice(int productId, double newPrice) {
     Product& item = requireProduct(productId);
+
+    const double oldPrice = item.getPrice();
 
     item.setPrice(newPrice);
 
@@ -186,6 +213,14 @@ void ShopMediator::changePrice(int productId, double newPrice) {
         << "Каталоговая цена позиции #" << productId << " '" << item.getName()
         << "' изменена на " << std::fixed << std::setprecision(2) << newPrice
         << " руб. Заказы сохраняют зафиксированную цену строки (снимок).\n";
+
+    // Изменение цены — категория PRICE: старая → новая (работа №4).
+    std::ostringstream message;
+    message << "Позиция #" << productId << " '" << item.getName()
+            << "': цена " << std::fixed << std::setprecision(2)
+            << oldPrice << " -> " << newPrice;
+
+    writeLog("PRICE", message.str());
 }
 
 void ShopMediator::changeQuantity(int productId, int delta) {
@@ -207,6 +242,13 @@ void ShopMediator::changeQuantity(int productId, int delta) {
     std::cout
         << "Остаток позиции #" << productId << " '" << item.getName()
         << "' изменён: " << oldQuantity << " -> " << newQuantity << "\n";
+
+    std::ostringstream message;
+    message << "склад '" << findProductWarehouse(productId)->getName()
+            << "': остаток позиции '" << item.getName() << "' (ID "
+            << productId << ") изменён: " << oldQuantity << " -> " << newQuantity;
+
+    writeLog("WAREHOUSE", message.str());
 }
 
 void ShopMediator::removeProduct(int productId) {
@@ -244,6 +286,12 @@ void ShopMediator::removeProduct(int productId) {
     std::cout
         << "Позиция #" << productId << " '" << itemName
         << "' удалена со склада '" << source->getName() << "'\n";
+
+    std::ostringstream message;
+    message << "склад '" << source->getName() << "': снята позиция '"
+            << itemName << "' (ID " << productId << ")";
+
+    writeLog("WAREHOUSE", message.str());
 }
 
 void ShopMediator::transferProduct(
@@ -262,6 +310,12 @@ void ShopMediator::transferProduct(
         << "Позиция #" << productId << " перенесена со склада '"
         << from.getName() << "' на склад '" << to.getName()
         << "' (ID и остаток сохранены)\n";
+
+    std::ostringstream message;
+    message << "склады: позиция #" << productId << " перемещена из '"
+            << from.getName() << "' в '" << to.getName() << "'";
+
+    writeLog("WAREHOUSE", message.str());
 }
 
 void ShopMediator::printCatalog() const {
@@ -384,15 +438,27 @@ std::shared_ptr<Order> ShopMediator::createOrder(
         try {
             order->setStatus(OrderStatus::Cancelled);
         } catch (...) {
-            LoggingProxy::log(
+            ServiceLoggingProxy::log(
                 LogSource::Manager,
                 "Заказ #" + std::to_string(order->getId()) +
-                    ": не удалось отменить после сбоя регистрации резервов"
+                    ": не удалось отменить после сбоя регистрации резервов",
+                LogLevel::Error
             );
         }
 
         restoreStock(drafts);
         throw;
+    }
+
+    // Резервирование — операция склада (категория WAREHOUSE, работа №4).
+    for (const DraftLine& draft : drafts) {
+        std::ostringstream message;
+        message << "склад '" << draft.source->getName() << "': списано "
+                << draft.quantity << " шт. позиции '"
+                << draft.item->getName() << "' (ID " << draft.item->getId()
+                << ") в резерв заказа #" << order->getId();
+
+        writeLog("WAREHOUSE", message.str());
     }
 
     return order;
@@ -406,7 +472,7 @@ void ShopMediator::restoreStock(const std::vector<DraftLine>& drafts) noexcept {
         } catch (const std::exception& exception) {
             // Восстановление не должно сбоить; если всё же сбоило —
             // фиксируем в журнале, чтобы рассогласование было видимым.
-            LoggingProxy::log(
+            ServiceLoggingProxy::log(
                 LogSource::Manager,
                 "Не удалось восстановить остаток позиции #" +
                     std::to_string(draft.item->getId()) + ": " +
@@ -644,6 +710,20 @@ std::string ShopMediator::cancelOrder(int orderId) {
 
     if (wasPaid) {
         message += "; оплаченная сумма возвращена (оборот скорректирован)";
+
+        // Возврат денег — событие уровня ALERT (работа №4).
+        std::ostringstream alert;
+        alert << "заказ #" << orderId << " отменён ПОСЛЕ оплаты — возврат "
+              << totalCostSafe(*order) << " руб. клиенту '" << order->getClientId() << "'";
+
+        if (logger_) {
+            logger_->log(LogEvent(
+                LogEvent::currentTimestamp(),
+                LogLevel::Alert,
+                "ORDER",
+                alert.str()
+            ));
+        }
     }
 
     return message;

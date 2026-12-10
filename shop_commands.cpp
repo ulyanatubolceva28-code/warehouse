@@ -83,6 +83,20 @@ void HelpCommand::execute() {
     std::cout << facade_.helpText() << '\n';
 }
 
+// --- Команды управления журналом (работа №4) ---
+
+void SetLoggerCommand::execute() {
+    std::cout << facade_.setLogger(type, filename) << '\n';
+}
+
+void SetFormatCommand::execute() {
+    std::cout << facade_.setFormat(type) << '\n';
+}
+
+void ShowLogSettingsCommand::execute() {
+    std::cout << facade_.currentLoggerSettings() << '\n';
+}
+
 void DemoCommand::execute() {
     if (labNumber == 1) {
         std::cout << "=== Демонстрация прежних сценариев лабы №1 (склад) ===\n";

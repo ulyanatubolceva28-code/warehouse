@@ -42,7 +42,7 @@ int runLab2Demo() {
             << "\n\n";
 
         auto manager = std::make_shared<OrderManager>();
-        LoggingProxy service(manager);
+        ServiceLoggingProxy service(manager);
 
         auto courier = std::make_shared<DeliveryProxy>(
             std::make_shared<CourierDelivery>()

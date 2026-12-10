@@ -243,7 +243,11 @@ bool ProductCommandHandler::tryHandle(const std::vector<std::string>& tokens) {
         return executeCommand(std::move(command));
     }
 
-    if (verb == "show" && tokens.size() >= 2 && lower(tokens[1]) == "products") {
+    // "show products" и синоним из ТЗ работы №4 "show warehouse".
+    if (
+        verb == "show" && tokens.size() >= 2 &&
+        (lower(tokens[1]) == "products" || lower(tokens[1]) == "warehouse")
+    ) {
         if (tokens.size() != 2) {
             throwUsage("show products");
         }
@@ -388,6 +392,75 @@ bool OrderCommandHandler::tryHandle(const std::vector<std::string>& tokens) {
         }
 
         return false;
+    }
+
+    return false;
+}
+
+// --- Обработчик группы журнала (работа №4) ---
+
+bool LoggerCommandHandler::tryHandle(const std::vector<std::string>& tokens) {
+    if (tokens.empty()) {
+        return false;
+    }
+
+    const std::string verb = lower(tokens[0]);
+
+    if (verb == "set_logger") {
+        if (tokens.size() < 2) {
+            throwUsage("set_logger <console|file <имя>|null>");
+        }
+
+        const std::string kind = lower(tokens[1]);
+
+        if (kind != "console" && kind != "file" && kind != "null") {
+            throw std::invalid_argument(
+                "Неверные аргументы: неизвестный тип логгера '" + tokens[1] +
+                "'. Доступны: console, file <имя>, null"
+            );
+        }
+
+        auto command = std::make_unique<SetLoggerCommand>(facade_);
+        command->type = kind;
+
+        if (kind == "file") {
+            if (tokens.size() != 3) {
+                throwUsage("set_logger file <имя_файла>");
+            }
+
+            command->filename = tokens[2];
+        } else if (tokens.size() != 2) {
+            throwUsage("set_logger <console|null>");
+        }
+
+        return executeCommand(std::move(command));
+    }
+
+    if (verb == "set_format") {
+        if (tokens.size() != 2) {
+            throwUsage("set_format <text|json|csv>");
+        }
+
+        const std::string kind = lower(tokens[1]);
+
+        if (kind != "text" && kind != "json" && kind != "csv") {
+            throw std::invalid_argument(
+                "Неверные аргументы: неизвестный формат '" + tokens[1] +
+                "'. Доступны: text, json, csv"
+            );
+        }
+
+        auto command = std::make_unique<SetFormatCommand>(facade_);
+        command->type = kind;
+
+        return executeCommand(std::move(command));
+    }
+
+    if (
+        verb == "show" && tokens.size() == 3 &&
+        lower(tokens[1]) == "log" && lower(tokens[2]) == "settings"
+    ) {
+        return executeCommand(std::make_unique<ShowLogSettingsCommand>(facade_));
     }
 
     return false;

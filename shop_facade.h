@@ -6,16 +6,29 @@
 #include <vector>
 
 class ShopMediator;
+class ILogger;
+class LoggingProxy;
 
 // Фасад (Facade): единый прикладной вход для всех действий пользователя.
 // Только делегирует посреднику/подсистемам — не дублирует цены, скидки
 // и расчёт доставки. Команды (Command) выполняются только через фасад.
+// Подсистема логирования (работа №4) внедрена полем logger_ — единая
+// точка журналирования для всех действий пользователя и команд
+// set_logger/set_format.
 class ShopFacade {
 public:
-    ShopFacade();
+    // logger — сменный приёмник журнала (LoggingProxy из работы №4).
+    explicit ShopFacade(std::shared_ptr<ILogger> logger);
+
     // Деструктор объявлен здесь и определён в .cpp, где ShopMediator
     // — полный тип (требование std::unique_ptr).
     ~ShopFacade();
+
+    // --- Управление журналом (Proxy: смена логгера и формата на лету) ---
+    std::string setLogger(const std::string& type, const std::string& filename = "");
+    std::string setFormat(const std::string& type);
+    std::string currentLoggerSettings() const;
+
 
     // --- Товары ---
     std::string addProduct(
@@ -54,4 +67,5 @@ public:
 
 private:
     std::unique_ptr<ShopMediator> mediator_;
+    std::shared_ptr<ILogger> logger_;
 };

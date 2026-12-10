@@ -1,18 +1,70 @@
 #include "shop_facade.h"
 
+#include "i_logger.h"
+#include "logger_proxy.h"
 #include "shop_mediator.h"
 
 #include "order.h"
 
 #include <sstream>
+#include <stdexcept>
 
-ShopFacade::ShopFacade()
+ShopFacade::ShopFacade(std::shared_ptr<ILogger> logger)
     : mediator_(
-          std::make_unique<ShopMediator>("главный", "филиал", std::size_t{5})
-      ) {
+          std::make_unique<ShopMediator>(
+              "главный",
+              "филиал",
+              std::size_t{5},
+              logger  // копия: медиатор владеет своей ссылкой на приёмник
+          )
+      ),
+      logger_(std::move(logger)) {
 }
 
 ShopFacade::~ShopFacade() = default;
+
+// --- Управление журналом (Proxy: смена логгера и формата на лету) ---
+
+std::string ShopFacade::setLogger(const std::string& type, const std::string& filename) {
+    // Прокси работы №4 реализует ILogger и владеет методами смены
+    // приёмника; фасад делегирует ему, не управляя файлами сам.
+    const auto proxy = dynamic_cast<LoggingProxy*>(logger_.get());
+
+    if (!proxy) {
+        throw std::invalid_argument(
+            "Установленный логгер не поддерживает смену приёмника"
+        );
+    }
+
+    proxy->setLoggerFromString(type == "file" ? "file " + filename : type);
+
+    return "Готово: журнал пишется в " + proxy->currentLoggerName();
+}
+
+std::string ShopFacade::setFormat(const std::string& type) {
+    const auto proxy = dynamic_cast<LoggingProxy*>(logger_.get());
+
+    if (!proxy) {
+        throw std::invalid_argument(
+            "Установленный логгер не поддерживает смену формата"
+        );
+    }
+
+    proxy->setFormatterFromString(type);
+
+    return "Готово: формат записей — " + proxy->currentFormatName();
+}
+
+std::string ShopFacade::currentLoggerSettings() const {
+    const auto proxy = dynamic_cast<LoggingProxy*>(logger_.get());
+
+    if (!proxy) {
+        return "журнал: без сменного приёмника";
+    }
+
+    return "журнал: приёмник " + proxy->currentLoggerName() +
+           ", формат " + proxy->currentFormatName();
+}
 
 // --- Товары ---
 
@@ -148,7 +200,13 @@ std::string ShopFacade::helpText() const {
         "Информация:\n"
         "  show statistics                      — статистика и оборот\n"
         "  show settings                        — склады, лимиты, доставки, регионы\n"
-        "  demo lab1                            — прежние сценарии склада №1\n"
-        "  demo lab2                            — прежние сценарии заказов №2\n"
-        "  exit                                 — выход";
+        "Журнал (работа №4):\n"
+        "  set_logger console | null | file <имя> — приёмник: консоль, файл (RAII), отключение\n"
+        "  set_format text | json | csv          — формат записей (Adapter)\n"
+        "  show log settings                     — текущий приёмник и формат\n"
+        "  Категории: USER, ORDER, PRICE, WAREHOUSE, ERROR (+ DELIVERY/DISCOUNT/MANAGER).\n"
+        "  Уровни: INFO, WARNING, ERROR, ALERT.\n"
+        "  demo lab1                             — прежние сценарии склада №1\n"
+        "  demo lab2                             — прежние сценарии заказов №2\n"
+        "  exit                                  — выход";
 }

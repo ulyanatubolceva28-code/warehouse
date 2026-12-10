@@ -63,6 +63,19 @@ private:
     ShopFacade& facade_;
 };
 
+// Группа журнала (работа №4): set_logger <console|file|null>,
+// set_format <text|json|csv>, show log settings.
+class LoggerCommandHandler final : public InputHandler {
+public:
+    explicit LoggerCommandHandler(ShopFacade& facade) : facade_(facade) {}
+
+protected:
+    bool tryHandle(const std::vector<std::string>& tokens) override;
+
+private:
+    ShopFacade& facade_;
+};
+
 // Информационная группа: show statistics/settings, help, demo.
 class InfoCommandHandler final : public InputHandler {
 public:

@@ -26,6 +26,15 @@ std::string Product::getCategory() const { return "Товары"; }
 void Product::setPrice(double newPrice) { price_.setValue(newPrice); }
 void Product::setQuantity(int newQuantity) { quantity_.setValue(newQuantity); }
 
+std::ostream& operator<<(std::ostream& stream, const Product& product) {
+    return stream << "ID " << product.getId()
+                  << " '" << product.getName() << "' ("
+                  << product.getCategory() << ") — цена "
+                  << product.getPrice() << " руб., остаток "
+                  << product.getQuantity() << " шт., масса единицы "
+                  << product.getWeight() << " кг";
+}
+
 void Product::setOwner(Warehouse* owner) { owner_ = owner; }
 Warehouse* Product::getOwner() const { return owner_; }
 

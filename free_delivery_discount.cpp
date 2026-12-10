@@ -13,7 +13,7 @@ void FreeDeliveryDiscount::apply(Order& order) const {
     order.setFreeDelivery(true);
     order.addPromotion(name);
 
-    LoggingProxy::log(LogSource::Discount, name);
+    ServiceLoggingProxy::log(LogSource::Discount, name);
 }
 
 std::string FreeDeliveryDiscount::getName() const {

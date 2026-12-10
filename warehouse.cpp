@@ -163,3 +163,20 @@ ConstWarehouseIterator Warehouse::begin() const { return ConstWarehouseIterator(
 ConstWarehouseIterator Warehouse::end() const { return ConstWarehouseIterator(products_.data() + products_.size()); }
 ConstWarehouseIterator Warehouse::cbegin() const { return ConstWarehouseIterator(products_.data()); }
 ConstWarehouseIterator Warehouse::cend() const { return ConstWarehouseIterator(products_.data() + products_.size()); }
+
+std::ostream& operator<<(std::ostream& stream, const Warehouse& warehouse) {
+    stream << "Склад '" << warehouse.getName() << "' ("
+           << warehouse.size() << "/" << warehouse.capacity() << " позиций)";
+
+    if (warehouse.size() == 0) {
+        return stream << ": пусто";
+    }
+
+    stream << ":\n";
+
+    for (const auto& item : warehouse) {
+        stream << "  " << item << '\n';
+    }
+
+    return stream;
+}

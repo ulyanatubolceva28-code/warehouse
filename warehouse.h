@@ -70,3 +70,8 @@ public:
     ConstWarehouseIterator cbegin() const;
     ConstWarehouseIterator cend() const;
 };
+
+// Единое строковое представление склада (работа №4): имя, занято/
+// вместимость и перечень позиций через собственный итератор №1.
+// Используется логированием операций склада.
+std::ostream& operator<<(std::ostream& stream, const Warehouse& warehouse);

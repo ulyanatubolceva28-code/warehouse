@@ -13,10 +13,16 @@ class Order;
 class OrderManager;
 class DeliveryStrategy;
 class IOrderService;
+class ILogger;
 
 // Посредник (Mediator): единственное место координации подсистем.
 // Знает склады №1, сервис заказов №2 (менеджер + логирующий прокси)
 // и доставки №2, но подсистемы не ссылаются друг на друга напрямую.
+//
+// Подсистема логирования (работа №4): посредник получает сменный
+// приёмник журнала (ILogger, обычно LoggingProxy) от фасада и пишет
+// в него операции склада (WAREHOUSE) и изменения цен (PRICE) —
+// источники по категориям ТЗ работы №4.
 //
 // Денежный контракт (унаследован от работ №1–2, что допустимо по ТЗ для
 // ранее написанного кода): суммы хранятся и вычисляются в double рублях,
@@ -39,7 +45,8 @@ public:
     ShopMediator(
         std::string mainWarehouseName,
         std::string branchWarehouseName,
-        std::size_t maxActiveOrders
+        std::size_t maxActiveOrders,
+        std::shared_ptr<ILogger> logger
     );
 
     // --- Товары (склад №1) ---
@@ -78,6 +85,9 @@ public:
     void printSettings() const;
 
 private:
+    // Запись события в журнал подсистемы №4 с заданным уровнем.
+    void writeLog(const std::string& source, const std::string& message);
+
     struct Reservation {
         int productId;
         int quantity;
@@ -112,7 +122,8 @@ private:
     Warehouse branchWarehouse_;
 
     std::shared_ptr<OrderManager> manager_;
-    std::shared_ptr<IOrderService> service_;  // LoggingProxy поверх менеджера (№2)
+    std::shared_ptr<IOrderService> service_;  // ServiceLoggingProxy поверх менеджера (№2)
+    std::shared_ptr<ILogger> logger_;         // сменный приёмник журнала (№4)
 
     std::unordered_map<std::string, std::shared_ptr<DeliveryStrategy>> deliveries_;
 

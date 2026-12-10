@@ -16,3 +16,6 @@ main
 # .vscode/
 # Исполняемый файл работы №3
 shop
+shop
+logs.json
+lab4_logs.csv

@@ -17,7 +17,7 @@ void CashbackDiscount::apply(Order& order) const {
     order.addCashback(cashback);
     order.addPromotion(name);
 
-    LoggingProxy::log(
+    ServiceLoggingProxy::log(
         LogSource::Discount,
         name + ": начислено " + std::to_string(cashback) + " руб."
     );

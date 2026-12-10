@@ -41,3 +41,7 @@ public:
 
     void transferTo(Warehouse& target);
 };
+
+// Единое строковое представление товара (работа №4): используется
+// логированием и отчётами.
+std::ostream& operator<<(std::ostream& stream, const Product& product);

@@ -69,7 +69,7 @@ std::shared_ptr<Order> OrderManager::createOrder(
     ++statusCounts_[OrderStatus::Pending];
     clients_.insert(clientId);
 
-    LoggingProxy::log(
+    ServiceLoggingProxy::log(
         LogSource::Manager,
         "Создан заказ #" + std::to_string(order->getId())
     );
@@ -194,7 +194,7 @@ void OrderManager::onOrderEvent(const OrderEvent& event) {
         totalTurnover_ += turnoverChange;
     }
 
-    LoggingProxy::log(
+    ServiceLoggingProxy::log(
         LogSource::Order,
         "Заказ #" +
             std::to_string(event.orderId) +

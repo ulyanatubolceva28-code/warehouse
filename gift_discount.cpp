@@ -25,7 +25,7 @@ void GiftDiscount::apply(Order& order) const {
     }
 
     order.addGift(gift_, name);
-    LoggingProxy::log(LogSource::Discount, name);
+    ServiceLoggingProxy::log(LogSource::Discount, name);
 }
 
 std::string GiftDiscount::getName() const {

@@ -211,6 +211,40 @@ private:
     ShopFacade& facade_;
 };
 
+// --- Команды управления журналом (работа №4) ---
+
+class SetLoggerCommand final : public ShopCommand {
+public:
+    explicit SetLoggerCommand(ShopFacade& facade) : facade_(facade) {}
+    void execute() override;
+
+    std::string type;      // "console" | "file" | "null"
+    std::string filename;  // для type == "file"
+
+private:
+    ShopFacade& facade_;
+};
+
+class SetFormatCommand final : public ShopCommand {
+public:
+    explicit SetFormatCommand(ShopFacade& facade) : facade_(facade) {}
+    void execute() override;
+
+    std::string type;  // "text" | "json" | "csv"
+
+private:
+    ShopFacade& facade_;
+};
+
+class ShowLogSettingsCommand final : public ShopCommand {
+public:
+    explicit ShowLogSettingsCommand(ShopFacade& facade) : facade_(facade) {}
+    void execute() override;
+
+private:
+    ShopFacade& facade_;
+};
+
 // Единственная команда без фасада — и это осознанное решение: команда
 // показывает сохранившиеся сценарии прежних работ №1–2, которые по ТЗ
 // демонстрируются в исходном виде, обращаясь к подсистемам напрямую

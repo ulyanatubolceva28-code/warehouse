@@ -17,7 +17,7 @@ void PercentDiscount::apply(Order& order) const {
     order.addPriceDiscount(amount);
     order.addPromotion(name);
 
-    LoggingProxy::log(
+    ServiceLoggingProxy::log(
         LogSource::Discount,
         name + ": скидка " + std::to_string(amount) + " руб."
     );
